@@ -6,7 +6,7 @@
     <title>Análise Geral da Equipa - Futsal PRO</title>
     <link rel="stylesheet" href="style.css">
     <!-- Chart.js para os Gráficos Desportivos -->
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="./libs/chart.umd.min.js"></script>
 </head>
 <body>
 
@@ -24,8 +24,13 @@
                 </div>
             </div>
 
-            <div class="session-actions-box" style="display: flex; gap: 6px;">
+            <div class="session-actions-box" style="display: flex; gap: 6px; flex-wrap: wrap;">
+                <button type="button" class="btn-session-save btn-session-reset" style="flex: 1; background: #2b1414; border: 1px solid #ff5555; color: #ff5555;" onclick="resetAllMatchRecords()">🗑️ Limpar Registos e Contadores</button>
                 <button type="button" class="btn-session-save" style="flex: 1;" onclick="exportSessionJSON()">💾 Guardar Sessão (.json)</button>
+                <label class="btn-session-save" style="flex: 1; text-align: center; cursor: pointer; background: #222; border: 1px solid #ffcc00; color: #ffcc00; display: inline-flex; align-items: center; justify-content: center; font-size: 0.85rem;">
+                    📂 Importar JSON
+                    <input type="file" id="import-json-input" accept=".json" style="display: none;" onchange="importPreviousSessionJSON(event)">
+                </label>
                 <button type="button" class="btn-session-save" style="flex: 1; background: #222; border: 1px solid #00ffcc; color: #00ffcc;" onclick="returnToStep4()">Voltar Módulos</button>
             </div>
 
@@ -223,12 +228,60 @@
     </div>
 
     <!-- Scripts de Biblioteca e Lógica Geral (app.js) -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="./libs/xlsx.full.min.js"></script>
+    <script src="./libs/jspdf.umd.min.js"></script>
+    <script src="./libs/html2canvas.min.js"></script>
     <script src="app.js"></script>
 
     <script>
+        function applySessionToUI(session) {
+            if (!session || typeof session !== 'object') return;
+
+            let listaAtletas = session.players || session.convocados || (session.roster ? session.roster.filter(p => p.selected === true) : []);
+            if ((!Array.isArray(listaAtletas) || listaAtletas.length === 0) && Array.isArray(session.roster)) {
+                listaAtletas = session.roster;
+            }
+
+            if (Array.isArray(listaAtletas)) {
+                players = listaAtletas.map(p => ({
+                    number: p.number ?? p.dorsal ?? '',
+                    name: p.name ?? p.nome ?? '',
+                    isOnField: Boolean(p.isOnField),
+                    secondsOnFieldActive: Number(p.secondsOnFieldActive) || 0,
+                    secondsPlayedP1: Number(p.secondsPlayedP1) || 0,
+                    secondsRestedP1: Number(p.secondsRestedP1) || 0,
+                    secondsPlayedP2: Number(p.secondsPlayedP2) || 0,
+                    secondsRestedP2: Number(p.secondsRestedP2) || 0,
+                    substitutionsCount: Number(p.substitutionsCount) || 0,
+                    yellowCards: Number(p.yellowCards) || 0,
+                    redCards: Number(p.redCards) || 0
+                }));
+            }
+
+            if (session.homeName) {
+                let home = String(session.homeName).toUpperCase();
+                document.getElementById('sb-home-label').innerText = home;
+                document.getElementById('stats-home-title').innerText = home;
+                document.getElementById('home-team-title').innerText = `Plantel Convocado (${home})`;
+                document.getElementById('input-home-name').value = home;
+                const pitchHomeTitle = document.getElementById('pitch-golo-home-title');
+                if (pitchHomeTitle) pitchHomeTitle.innerText = `GOLO ${home}`;
+            }
+
+            if (session.awayName) {
+                let away = String(session.awayName).toUpperCase();
+                document.getElementById('sb-away-label').innerText = away;
+                document.getElementById('stats-away-title').innerText = away;
+                document.getElementById('input-away-name').value = away;
+                const pitchAwayTitle = document.getElementById('pitch-golo-away-title');
+                if (pitchAwayTitle) pitchAwayTitle.innerText = `GOLO ${away}`;
+            }
+
+            if (session.observations !== undefined && document.getElementById('match-observations')) {
+                document.getElementById('match-observations').value = session.observations;
+            }
+        }
+
         function switchLeftTab(tabName, clickedEl) {
             document.querySelectorAll('.btn-tab').forEach(b => b.classList.remove('active'));
             document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
@@ -241,6 +294,78 @@
                 if (clickedEl) clickedEl.classList.add('active');
                 if (typeof updateChartsData === 'function') updateChartsData();
             }
+        }
+
+        function resetAllMatchRecords() {
+            const confirmFirst = confirm(
+                "Tem a certeza de que pretende limpar TODOS os registos de tempos e repor TODOS os contadores a 0?\n\nEsta ação não pode ser anulada."
+            );
+
+            if (!confirmFirst) {
+                return;
+            }
+
+            const currentRoster = Array.isArray(players) ? players.map(p => ({
+                number: p.number ?? p.dorsal ?? '',
+                name: p.name ?? p.nome ?? ''
+            })) : [];
+
+            if (typeof window.resetMatchState === 'function') {
+                window.resetMatchState(currentRoster);
+            } else {
+                if (typeof pauseTimer === 'function') pauseTimer();
+                const durationInput = document.getElementById('timer-duration');
+                const minutes = Math.max(1, parseInt(durationInput && durationInput.value ? durationInput.value : 20, 10) || 20);
+                const formattedMinutes = String(minutes).padStart(2, '0');
+                const timerEl = document.getElementById('timer');
+                if (timerEl) timerEl.innerText = `${formattedMinutes}:00`;
+                if (typeof renderPlayersList === 'function') renderPlayersList();
+                if (typeof updateChartsData === 'function') updateChartsData();
+            }
+
+            if (typeof saveSessionStateToLocalStorage === 'function') {
+                saveSessionStateToLocalStorage();
+            }
+
+            alert("Aviso: Todos os registos de tempos foram limpos e todos os contadores voltaram a 0.");
+        }
+
+        function importPreviousSessionJSON(event) {
+            const file = event && event.target && event.target.files ? event.target.files[0] : null;
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const imported = JSON.parse(e.target.result);
+                    if (!imported || typeof imported !== 'object') {
+                        alert("Ficheiro JSON inválido.");
+                        return;
+                    }
+
+                    if (typeof pauseTimer === 'function') pauseTimer();
+                    localStorage.setItem('futsal_session_data', JSON.stringify(imported));
+                    applySessionToUI(imported);
+
+                    if (typeof initAppAfterLogin === 'function') {
+                        initAppAfterLogin();
+                    } else if (typeof renderPlayersList === 'function') {
+                        renderPlayersList();
+                    }
+
+                    if (typeof updateChartsData === 'function') {
+                        updateChartsData();
+                    }
+
+                    alert("Sessão JSON importada com sucesso.");
+                } catch (err) {
+                    console.error("Erro ao importar JSON:", err);
+                    alert("Não foi possível ler o ficheiro JSON selecionado.");
+                } finally {
+                    event.target.value = '';
+                }
+            };
+            reader.readAsText(file);
         }
 
         function returnToStep4() {
@@ -263,39 +388,7 @@
             if (saved) {
                 try {
                     let session = JSON.parse(saved);
-
-                    let listaAtletas = session.players || session.convocados || (session.roster ? session.roster.filter(p => p.selected === true) : []);
-                    if (listaAtletas.length === 0 && session.roster) {
-                        listaAtletas = session.roster;
-                    }
-
-                    players = listaAtletas.map(p => ({
-                        number: p.number ?? p.dorsal ?? '',
-                        name: p.name ?? p.nome ?? '',
-                        isOnField: Boolean(p.isOnField),
-                        secondsOnFieldActive: Number(p.secondsOnFieldActive) || 0,
-                        secondsPlayedP1: Number(p.secondsPlayedP1) || 0,
-                        secondsRestedP1: Number(p.secondsRestedP1) || 0,
-                        secondsPlayedP2: Number(p.secondsPlayedP2) || 0,
-                        secondsRestedP2: Number(p.secondsRestedP2) || 0,
-                        substitutionsCount: Number(p.substitutionsCount) || 0,
-                        yellowCards: Number(p.yellowCards) || 0,
-                        redCards: Number(p.redCards) || 0
-                    }));
-
-                    if (session.homeName) {
-                        let home = session.homeName.toUpperCase();
-                        document.getElementById('sb-home-label').innerText = home;
-                        document.getElementById('stats-home-title').innerText = home;
-                        document.getElementById('home-team-title').innerText = `Plantel Convocado (${home})`;
-                        document.getElementById('input-home-name').value = home;
-                    }
-                    if (session.awayName) {
-                        let away = session.awayName.toUpperCase();
-                        document.getElementById('sb-away-label').innerText = away;
-                        document.getElementById('stats-away-title').innerText = away;
-                        document.getElementById('input-away-name').value = away;
-                    }
+                    applySessionToUI(session);
                 } catch(e) { console.error("Erro ao carregar dados em analise_geral:", e); }
             }
 
