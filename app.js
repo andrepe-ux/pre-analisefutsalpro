@@ -49,6 +49,22 @@ let chartMinutesInstance = null;
 let chartShotsInstance = null;
 let chartSubsInstance = null;
 
+function normalizePlayerTimes(p) {
+    return {
+        number: p.number ?? p.dorsal ?? '',
+        name: p.name ?? p.nome ?? '',
+        isOnField: Boolean(p.isOnField),
+        secondsOnFieldActive: Number(p.secondsOnFieldActive) || 0,
+        secondsPlayedP1: Number(p.secondsPlayedP1) || 0,
+        secondsRestedP1: Number(p.secondsRestedP1) || 0,
+        secondsPlayedP2: Number(p.secondsPlayedP2) || 0,
+        secondsRestedP2: Number(p.secondsRestedP2) || 0,
+        substitutionsCount: Number(p.substitutionsCount) || 0,
+        yellowCards: Number(p.yellowCards) || 0,
+        redCards: Number(p.redCards) || 0
+    };
+}
+
 function createFreshStatsData() {
     return {
         1: {
@@ -119,9 +135,8 @@ window.resetMatchState = function(keepRosterPlayers = []) {
     statsData = createFreshStatsData();
     pendingPitchAction = null;
 
-    players = (keepRosterPlayers || []).map(p => ({
-        number: p.number || p.dorsal || '',
-        name: p.name || p.nome || '',
+    players = (keepRosterPlayers || []).map(p => normalizePlayerTimes({
+        ...p,
         isOnField: false,
         secondsOnFieldActive: 0,
         secondsPlayedP1: 0,
@@ -158,25 +173,33 @@ window.resetMatchState = function(keepRosterPlayers = []) {
 };
 
 window.initAppAfterLogin = function() {
+    players = players.map(normalizePlayerTimes);
+
     let savedData = localStorage.getItem('futsal_session_data');
     if (savedData) {
         try {
             let parsedSession = JSON.parse(savedData);
             if (parsedSession.username) loggedInUsername = parsedSession.username;
-            if (parsedSession.currentPeriod) currentPeriod = parsedSession.currentPeriod;
-            if (parsedSession.periodDurationMinutes) periodDurationMinutes = parsedSession.periodDurationMinutes;
-            if (parsedSession.totalSeconds !== undefined) totalSeconds = parsedSession.totalSeconds;
-            if (parsedSession.homeGoals !== undefined) homeGoals = parsedSession.homeGoals;
-            if (parsedSession.awayGoals !== undefined) awayGoals = parsedSession.awayGoals;
+            if (parsedSession.currentPeriod) currentPeriod = Number(parsedSession.currentPeriod) || 1;
+            if (parsedSession.periodDurationMinutes) periodDurationMinutes = Number(parsedSession.periodDurationMinutes) || 20;
+            if (parsedSession.totalSeconds !== undefined) totalSeconds = Number(parsedSession.totalSeconds) || (periodDurationMinutes * 60);
+            if (parsedSession.homeGoals !== undefined) homeGoals = Number(parsedSession.homeGoals) || 0;
+            if (parsedSession.awayGoals !== undefined) awayGoals = Number(parsedSession.awayGoals) || 0;
             if (parsedSession.statsData) statsData = parsedSession.statsData;
             if (parsedSession.actionLogsHistory) actionLogsHistory = parsedSession.actionLogsHistory;
             if (parsedSession.timeoutsUsed) timeoutsUsed = parsedSession.timeoutsUsed;
             if (parsedSession.periodPitchHTML) periodPitchHTML = parsedSession.periodPitchHTML;
-            if (parsedSession.awayYellowCards !== undefined) awayYellowCards = parsedSession.awayYellowCards;
-            if (parsedSession.awayRedCards !== undefined) awayRedCards = parsedSession.awayRedCards;
+            if (parsedSession.awayYellowCards !== undefined) awayYellowCards = Number(parsedSession.awayYellowCards) || 0;
+            if (parsedSession.awayRedCards !== undefined) awayRedCards = Number(parsedSession.awayRedCards) || 0;
+
             if (Array.isArray(parsedSession.players) && parsedSession.players.length > 0) {
-                players = parsedSession.players;
+                const sessionNormalized = parsedSession.players.map(normalizePlayerTimes);
+                const currentHasTime = players.some(p => p.secondsPlayedP1 + p.secondsPlayedP2 + p.secondsRestedP1 + p.secondsRestedP2 > 0);
+                if (!currentHasTime || players.length === 0) {
+                    players = sessionNormalized;
+                }
             }
+
             if (parsedSession.observations !== undefined && document.getElementById('match-observations')) {
                 document.getElementById('match-observations').value = parsedSession.observations;
             }
@@ -210,6 +233,8 @@ window.initAppAfterLogin = function() {
 
 function saveSessionStateToLocalStorage() {
     if (isResettingSession) return;
+
+    players = players.map(normalizePlayerTimes);
 
     let sessionData = {
         version: "PRO",
@@ -288,22 +313,21 @@ function importPreviousSessionJSON(event) {
         try {
             let importedData = JSON.parse(e.target.result);
 
-            // Limpa estado anterior antes de aplicar os dados importados
             resetMatchState([]);
 
             if (importedData.username) loggedInUsername = importedData.username;
-            if (importedData.currentPeriod) currentPeriod = importedData.currentPeriod;
-            if (importedData.periodDurationMinutes) periodDurationMinutes = importedData.periodDurationMinutes;
-            if (importedData.totalSeconds !== undefined) totalSeconds = importedData.totalSeconds;
-            if (importedData.homeGoals !== undefined) homeGoals = importedData.homeGoals;
-            if (importedData.awayGoals !== undefined) awayGoals = importedData.awayGoals;
+            if (importedData.currentPeriod) currentPeriod = Number(importedData.currentPeriod) || 1;
+            if (importedData.periodDurationMinutes) periodDurationMinutes = Number(importedData.periodDurationMinutes) || 20;
+            if (importedData.totalSeconds !== undefined) totalSeconds = Number(importedData.totalSeconds) || (periodDurationMinutes * 60);
+            if (importedData.homeGoals !== undefined) homeGoals = Number(importedData.homeGoals) || 0;
+            if (importedData.awayGoals !== undefined) awayGoals = Number(importedData.awayGoals) || 0;
             if (importedData.statsData) statsData = importedData.statsData;
             if (importedData.actionLogsHistory) actionLogsHistory = importedData.actionLogsHistory;
             if (importedData.timeoutsUsed) timeoutsUsed = importedData.timeoutsUsed;
             if (importedData.periodPitchHTML) periodPitchHTML = importedData.periodPitchHTML;
-            if (importedData.awayYellowCards !== undefined) awayYellowCards = importedData.awayYellowCards;
-            if (importedData.awayRedCards !== undefined) awayRedCards = importedData.awayRedCards;
-            if (Array.isArray(importedData.players)) players = importedData.players;
+            if (importedData.awayYellowCards !== undefined) awayYellowCards = Number(importedData.awayYellowCards) || 0;
+            if (importedData.awayRedCards !== undefined) awayRedCards = Number(importedData.awayRedCards) || 0;
+            if (Array.isArray(importedData.players)) players = importedData.players.map(normalizePlayerTimes);
 
             if (importedData.homeName && document.getElementById('input-home-name')) {
                 document.getElementById('input-home-name').value = importedData.homeName;
@@ -420,12 +444,12 @@ function startTimer() {
 
                 players.forEach(player => {
                     if (player.isOnField) {
-                        player.secondsOnFieldActive = (player.secondsOnFieldActive || 0) + 1;
-                        if (currentPeriod === 1) player.secondsPlayedP1 = (player.secondsPlayedP1 || 0) + 1;
-                        else player.secondsPlayedP2 = (player.secondsPlayedP2 || 0) + 1;
+                        player.secondsOnFieldActive = (Number(player.secondsOnFieldActive) || 0) + 1;
+                        if (currentPeriod === 1) player.secondsPlayedP1 = (Number(player.secondsPlayedP1) || 0) + 1;
+                        else player.secondsPlayedP2 = (Number(player.secondsPlayedP2) || 0) + 1;
                     } else {
-                        if (currentPeriod === 1) player.secondsRestedP1 = (player.secondsRestedP1 || 0) + 1;
-                        else player.secondsRestedP2 = (player.secondsRestedP2 || 0) + 1;
+                        if (currentPeriod === 1) player.secondsRestedP1 = (Number(player.secondsRestedP1) || 0) + 1;
+                        else player.secondsRestedP2 = (Number(player.secondsRestedP2) || 0) + 1;
                     }
                 });
                 updateTimesOnly();
@@ -574,7 +598,7 @@ function togglePlayerField(index) {
         }
         player.isOnField = true;
         player.secondsOnFieldActive = 0;
-        player.substitutionsCount = (player.substitutionsCount || 0) + 1;
+        player.substitutionsCount = (Number(player.substitutionsCount) || 0) + 1;
     } else {
         if (currentFieldCount <= 3) {
             alert("Mínimo obrigatório de 3 jogadores em campo.");
@@ -597,10 +621,10 @@ function addCard(event, index, cardType) {
     let teamName = document.getElementById('input-home-name') ? document.getElementById('input-home-name').value : 'DINAMO';
 
     if (cardType === 'yellow') {
-        player.yellowCards = (player.yellowCards || 0) + 1;
+        player.yellowCards = (Number(player.yellowCards) || 0) + 1;
         logAction(teamName.toUpperCase(), `Cartão Amarelo: #${player.number} ${player.name}`, null, null);
         if (player.yellowCards >= 2) {
-            player.redCards = (player.redCards || 0) + 1;
+            player.redCards = (Number(player.redCards) || 0) + 1;
             if (player.isOnField) {
                 player.isOnField = false;
                 player.secondsOnFieldActive = 0;
@@ -609,7 +633,7 @@ function addCard(event, index, cardType) {
             logAction(teamName.toUpperCase(), `🟥 2º Amarelo (Exclusão 2 min): #${player.number} ${player.name}`, null, null);
         }
     } else if (cardType === 'red') {
-        player.redCards = (player.redCards || 0) + 1;
+        player.redCards = (Number(player.redCards) || 0) + 1;
         if (player.isOnField) {
             player.isOnField = false;
             player.secondsOnFieldActive = 0;
@@ -641,10 +665,10 @@ function correctCardValue(event, index, cardType, delta) {
     if (!player) return;
 
     if (cardType === 'yellow') {
-        player.yellowCards = (player.yellowCards || 0) + delta;
+        player.yellowCards = (Number(player.yellowCards) || 0) + delta;
         if (player.yellowCards < 0) player.yellowCards = 0;
     } else if (cardType === 'red') {
-        player.redCards = (player.redCards || 0) + delta;
+        player.redCards = (Number(player.redCards) || 0) + delta;
         if (player.redCards < 0) player.redCards = 0;
         if (player.redCards === 0) {
             redCardActive = false;
@@ -843,8 +867,9 @@ function logAction(teamName, actionDesc, coordX, coordY) {
 }
 
 function formatTime(totalSecs) {
-    let mins = Math.floor(totalSecs / 60);
-    let secs = totalSecs % 60;
+    const safeSecs = Math.max(0, Number(totalSecs) || 0);
+    let mins = Math.floor(safeSecs / 60);
+    let secs = safeSecs % 60;
     return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
@@ -854,18 +879,18 @@ function renderPlayersList() {
     container.innerHTML = '';
 
     players.forEach((player, index) => {
-        let isYellowWarning = player.isOnField && ((player.secondsOnFieldActive || 0) >= 180);
+        let isYellowWarning = player.isOnField && ((Number(player.secondsOnFieldActive) || 0) >= 180);
         let tile = document.createElement('div');
         tile.className = `player-card-tile ${player.isOnField ? 'field' : ''} ${isYellowWarning ? 'sub-warning-yellow' : ''}`;
         tile.style.borderColor = isYellowWarning ? '#ffcc00' : '';
         tile.onclick = function() { togglePlayerField(index); };
 
-        let totalPlayed = (player.secondsPlayedP1 || 0) + (player.secondsPlayedP2 || 0);
-        let totalRested = (player.secondsRestedP1 || 0) + (player.secondsRestedP2 || 0);
+        let totalPlayed = (Number(player.secondsPlayedP1) || 0) + (Number(player.secondsPlayedP2) || 0);
+        let totalRested = (Number(player.secondsRestedP1) || 0) + (Number(player.secondsRestedP2) || 0);
         let activeFieldTime = player.isOnField ? formatTime(player.secondsOnFieldActive || 0) : "00:00";
 
-        let yCount = player.yellowCards || 0;
-        let rCount = player.redCards || 0;
+        let yCount = Number(player.yellowCards) || 0;
+        let rCount = Number(player.redCards) || 0;
 
         tile.innerHTML = `
             <div class="tile-header">
@@ -894,7 +919,7 @@ function renderPlayersList() {
                     <button type="button" class="card-square red-sq big-card" onclick="addCard(event, ${index}, 'red')" title="Vermelho">${rCount > 0 ? rCount : '🟥'}</button>
                     ${rCount > 0 ? `<button type="button" class="btn-corr" onclick="correctCardValue(event, ${index}, 'red', -1)">-</button>` : ''}
                 </div>
-                <span class="tile-status-badge">${player.isOnField ? (isYellowWarning ? '⚠️ SUBSTITUIR' : 'EM CAMPO') : 'BANCO'} (${player.substitutionsCount || 0})</span>
+                <span class="tile-status-badge">${player.isOnField ? (isYellowWarning ? '⚠️ SUBSTITUIR' : 'EM CAMPO') : 'BANCO'} (${Number(player.substitutionsCount) || 0})</span>
             </div>
         `;
         container.appendChild(tile);
@@ -907,15 +932,15 @@ function updateTimesOnly() {
         const restEl = document.getElementById(`tile-rest-${index}`);
         const activeEl = document.getElementById(`tile-active-${index}`);
 
-        let totalPlayed = (player.secondsPlayedP1 || 0) + (player.secondsPlayedP2 || 0);
-        let totalRested = (player.secondsRestedP1 || 0) + (player.secondsRestedP2 || 0);
+        let totalPlayed = (Number(player.secondsPlayedP1) || 0) + (Number(player.secondsPlayedP2) || 0);
+        let totalRested = (Number(player.secondsRestedP1) || 0) + (Number(player.secondsRestedP2) || 0);
 
         if (playEl) playEl.innerText = formatTime(totalPlayed);
         if (restEl) restEl.innerText = formatTime(totalRested);
 
         if (player.isOnField) {
             if (activeEl) activeEl.innerText = formatTime(player.secondsOnFieldActive || 0);
-            if ((player.secondsOnFieldActive || 0) >= 180) {
+            if ((Number(player.secondsOnFieldActive) || 0) >= 180) {
                 renderPlayersList();
             }
         }
@@ -960,8 +985,8 @@ function initCharts() {
 function updateChartsData() {
     if (!chartMinutesInstance) return;
     let labels = players.map(p => `#${p.number} ${(p.name || '').split(' ')[0]}`);
-    let minutesData = players.map(p => (((p.secondsPlayedP1 || 0) + (p.secondsPlayedP2 || 0)) / 60).toFixed(1));
-    let subsData = players.map(p => p.substitutionsCount || 0);
+    let minutesData = players.map(p => (((Number(p.secondsPlayedP1) || 0) + (Number(p.secondsPlayedP2) || 0)) / 60).toFixed(1));
+    let subsData = players.map(p => Number(p.substitutionsCount) || 0);
 
     chartMinutesInstance.data.labels = labels;
     chartMinutesInstance.data.datasets[0].data = minutesData;
@@ -989,6 +1014,8 @@ function updateChartsData() {
 }
 
 function exportReportExcel() {
+    saveSessionStateToLocalStorage();
+
     let homeName = document.getElementById('input-home-name') ? document.getElementById('input-home-name').value : 'DINAMO';
     let awayName = document.getElementById('input-away-name') ? document.getElementById('input-away-name').value : 'VISITANTE';
     let obsEl = document.getElementById('match-observations');
@@ -1012,16 +1039,30 @@ function exportReportExcel() {
         ["Nº", "Nome", "Tempo Jogado (1ª P)", "Tempo Jogado (2ª P)", "Tempo Total Jogado", "Tempo Banco (1ª P)", "Tempo Banco (2ª P)", "Tempo Total Banco", "Substituições (Entradas)", "Amarelos", "Vermelhos"]
     ];
 
-    players.forEach(p => {
-        let t1 = formatTime(p.secondsPlayedP1 || 0);
-        let t2 = formatTime(p.secondsPlayedP2 || 0);
-        let tTotal = formatTime((p.secondsPlayedP1 || 0) + (p.secondsPlayedP2 || 0));
+    players.forEach(rawPlayer => {
+        const p = normalizePlayerTimes(rawPlayer);
 
-        let r1 = formatTime(p.secondsRestedP1 || 0);
-        let r2 = formatTime(p.secondsRestedP2 || 0);
-        let rTotal = formatTime((p.secondsRestedP1 || 0) + (p.secondsRestedP2 || 0));
+        const p1Sec = p.secondsPlayedP1;
+        const p2Sec = p.secondsPlayedP2;
+        const totalPlayedSec = p1Sec + p2Sec;
 
-        resumoData.push([p.number, p.name, t1, t2, tTotal, r1, r2, rTotal, p.substitutionsCount || 0, p.yellowCards || 0, p.redCards || 0]);
+        const r1Sec = p.secondsRestedP1;
+        const r2Sec = p.secondsRestedP2;
+        const totalRestedSec = r1Sec + r2Sec;
+
+        resumoData.push([
+            p.number,
+            p.name,
+            formatTime(p1Sec),
+            formatTime(p2Sec),
+            formatTime(totalPlayedSec),
+            formatTime(r1Sec),
+            formatTime(r2Sec),
+            formatTime(totalRestedSec),
+            p.substitutionsCount,
+            p.yellowCards,
+            p.redCards
+        ]);
     });
 
     resumoData.push([]);
