@@ -49,7 +49,7 @@ let chartMinutesInstance = null;
 let chartShotsInstance = null;
 let chartSubsInstance = null;
 
-function normalizePlayerTimes(p) {
+function normalizePlayer(p) {
     return {
         number: p.number ?? p.dorsal ?? '',
         name: p.name ?? p.nome ?? '',
@@ -114,7 +114,6 @@ function renderActionLogsFromHistory() {
 window.resetMatchState = function(keepRosterPlayers = []) {
     isResettingSession = true;
     pauseTimer();
-
     clearMatchStorageKeys();
 
     currentPeriod = 1;
@@ -135,7 +134,7 @@ window.resetMatchState = function(keepRosterPlayers = []) {
     statsData = createFreshStatsData();
     pendingPitchAction = null;
 
-    players = (keepRosterPlayers || []).map(p => normalizePlayerTimes({
+    players = (keepRosterPlayers || []).map(p => normalizePlayer({
         ...p,
         isOnField: false,
         secondsOnFieldActive: 0,
@@ -173,7 +172,7 @@ window.resetMatchState = function(keepRosterPlayers = []) {
 };
 
 window.initAppAfterLogin = function() {
-    players = players.map(normalizePlayerTimes);
+    players = players.map(normalizePlayer);
 
     let savedData = localStorage.getItem('futsal_session_data');
     if (savedData) {
@@ -193,7 +192,7 @@ window.initAppAfterLogin = function() {
             if (parsedSession.awayRedCards !== undefined) awayRedCards = Number(parsedSession.awayRedCards) || 0;
 
             if (Array.isArray(parsedSession.players) && parsedSession.players.length > 0) {
-                const sessionNormalized = parsedSession.players.map(normalizePlayerTimes);
+                const sessionNormalized = parsedSession.players.map(normalizePlayer);
                 const currentHasTime = players.some(p => p.secondsPlayedP1 + p.secondsPlayedP2 + p.secondsRestedP1 + p.secondsRestedP2 > 0);
                 if (!currentHasTime || players.length === 0) {
                     players = sessionNormalized;
@@ -206,9 +205,7 @@ window.initAppAfterLogin = function() {
             if (document.getElementById('timer-duration')) {
                 document.getElementById('timer-duration').value = periodDurationMinutes;
             }
-        } catch(e) {
-            console.error("Erro ao ler futsal_session_data em initAppAfterLogin:", e);
-        }
+        } catch(e) {}
     }
 
     if (document.getElementById('sb-home-goals')) document.getElementById('sb-home-goals').innerText = homeGoals;
@@ -234,7 +231,7 @@ window.initAppAfterLogin = function() {
 function saveSessionStateToLocalStorage() {
     if (isResettingSession) return;
 
-    players = players.map(normalizePlayerTimes);
+    players = players.map(normalizePlayer);
 
     let sessionData = {
         version: "PRO",
@@ -258,11 +255,26 @@ function saveSessionStateToLocalStorage() {
     localStorage.setItem('futsal_session_data', JSON.stringify(sessionData));
 }
 
+function switchLeftTab(tabName) {
+    const tabButtons = document.querySelectorAll('.btn-tab');
+    tabButtons.forEach(btn => btn.classList.remove('active'));
+    document.querySelectorAll('.tab-content').forEach(tab => tab.classList.remove('active'));
+
+    if (tabName === 'plantel') {
+        if (tabButtons[0]) tabButtons[0].classList.add('active');
+        document.getElementById('tab-plantel').classList.add('active');
+    } else if (tabName === 'graficos') {
+        if (tabButtons[1]) tabButtons[1].classList.add('active');
+        document.getElementById('tab-graficos').classList.add('active');
+        updateChartsData();
+    }
+}
+
 function updateTeamNames() {
     let homeName = document.getElementById('input-home-name') ? document.getElementById('input-home-name').value : 'DINAMO';
     let awayName = document.getElementById('input-away-name') ? document.getElementById('input-away-name').value : 'VISITANTE';
 
-    if (document.getElementById('home-team-title')) document.getElementById('home-team-title').innerText = `Plantel Convocado (${homeName.toUpperCase()})`;
+    if (document.getElementById('home-team-title')) document.getElementById('home-team-title').innerText = `Plantel / Jogadores (${homeName.toUpperCase()})`;
     if (document.getElementById('stats-home-title')) document.getElementById('stats-home-title').innerText = homeName.toUpperCase();
     if (document.getElementById('stats-away-title')) document.getElementById('stats-away-title').innerText = awayName.toUpperCase();
 
@@ -304,72 +316,6 @@ function exportSessionJSON() {
     downloadAnchor.remove();
 }
 
-function importPreviousSessionJSON(event) {
-    let file = event.target.files[0];
-    if (!file) return;
-
-    let reader = new FileReader();
-    reader.onload = function(e) {
-        try {
-            let importedData = JSON.parse(e.target.result);
-
-            resetMatchState([]);
-
-            if (importedData.username) loggedInUsername = importedData.username;
-            if (importedData.currentPeriod) currentPeriod = Number(importedData.currentPeriod) || 1;
-            if (importedData.periodDurationMinutes) periodDurationMinutes = Number(importedData.periodDurationMinutes) || 20;
-            if (importedData.totalSeconds !== undefined) totalSeconds = Number(importedData.totalSeconds) || (periodDurationMinutes * 60);
-            if (importedData.homeGoals !== undefined) homeGoals = Number(importedData.homeGoals) || 0;
-            if (importedData.awayGoals !== undefined) awayGoals = Number(importedData.awayGoals) || 0;
-            if (importedData.statsData) statsData = importedData.statsData;
-            if (importedData.actionLogsHistory) actionLogsHistory = importedData.actionLogsHistory;
-            if (importedData.timeoutsUsed) timeoutsUsed = importedData.timeoutsUsed;
-            if (importedData.periodPitchHTML) periodPitchHTML = importedData.periodPitchHTML;
-            if (importedData.awayYellowCards !== undefined) awayYellowCards = Number(importedData.awayYellowCards) || 0;
-            if (importedData.awayRedCards !== undefined) awayRedCards = Number(importedData.awayRedCards) || 0;
-            if (Array.isArray(importedData.players)) players = importedData.players.map(normalizePlayerTimes);
-
-            if (importedData.homeName && document.getElementById('input-home-name')) {
-                document.getElementById('input-home-name').value = importedData.homeName;
-            }
-            if (importedData.awayName && document.getElementById('input-away-name')) {
-                document.getElementById('input-away-name').value = importedData.awayName;
-            }
-            if (importedData.observations !== undefined && document.getElementById('match-observations')) {
-                document.getElementById('match-observations').value = importedData.observations;
-            }
-
-            updateTeamNames();
-
-            if (document.getElementById('sb-home-goals')) document.getElementById('sb-home-goals').innerText = homeGoals;
-            if (document.getElementById('sb-away-goals')) document.getElementById('sb-away-goals').innerText = awayGoals;
-            if (document.getElementById('away-yellow-count')) document.getElementById('away-yellow-count').innerText = awayYellowCards;
-            if (document.getElementById('away-red-count')) document.getElementById('away-red-count').innerText = awayRedCards;
-
-            if (periodPitchHTML[currentPeriod] && document.getElementById('capture-pitch-container')) {
-                document.getElementById('capture-pitch-container').innerHTML = periodPitchHTML[currentPeriod];
-            }
-
-            saveSessionStateToLocalStorage();
-            renderActionLogsFromHistory();
-            renderPlayersList();
-            updateTimerDisplay();
-            updateTimeoutUI();
-            updateFoulsUI();
-            updateStatsDisplay();
-            updateChartsData();
-
-            alert("Sessão importada com sucesso!");
-        } catch (err) {
-            alert("Erro ao ler o ficheiro JSON. Certifique-se de que é um formato válido.");
-            console.error(err);
-        } finally {
-            event.target.value = '';
-        }
-    };
-    reader.readAsText(file);
-}
-
 function exportSessionJSONAuto(suffix) {
     saveSessionStateToLocalStorage();
     let saved = localStorage.getItem('futsal_session_data');
@@ -385,6 +331,7 @@ function exportSessionJSONAuto(suffix) {
     downloadAnchor.remove();
 }
 
+// TRANSIÇÃO DE PERÍODO COM DOWNLOAD AUTOMÁTICO DE SEGURANÇA DA 1ª PARTE
 function switchPeriod(period) {
     pauseTimer();
 
@@ -404,6 +351,11 @@ function switchPeriod(period) {
 
     if (periodPitchHTML[period] && document.getElementById('capture-pitch-container')) {
         document.getElementById('capture-pitch-container').innerHTML = periodPitchHTML[period];
+    } else if (document.getElementById('pitch-shot-home')) {
+        document.getElementById('pitch-shot-home').innerHTML = '<div class="goal-semicircle-only"></div>';
+        document.getElementById('pitch-shot-away').innerHTML = '<div class="goal-semicircle-only top-goal"></div>';
+        document.getElementById('pitch-goal-home').innerHTML = '<div class="goal-semicircle-only"></div>';
+        document.getElementById('pitch-goal-away').innerHTML = '<div class="goal-semicircle-only top-goal"></div>';
     } else {
         resetPitchVisuals();
     }
@@ -458,9 +410,6 @@ function startTimer() {
                 alert(`Fim do ${currentPeriod}º Período!`);
                 if (currentPeriod === 1) {
                     switchPeriod(2);
-                } else if (currentPeriod === 2) {
-                    saveSessionStateToLocalStorage();
-                    alert("Fim do Jogo! Guarde a sessão em JSON ou exporte Excel/PDF quando desejar.");
                 }
             }
         }, 1000);
@@ -548,7 +497,7 @@ function updateFoulsUI() {
             homeFoulsEl.innerText = `⚠️ LIMP/5 FALTAS`;
         } else if (homeFouls === 4) {
             homeFoulsEl.className = 'sb-team-fouls warning';
-            homeFoulsEl.innerText = `⚠️ 4ª FALTA (AVISO)`;
+            homeFoulsEl.innerText = `⚠ 4ª FALTA (AVISO)`;
         } else {
             homeFoulsEl.className = 'sb-team-fouls';
         }
@@ -625,19 +574,13 @@ function addCard(event, index, cardType) {
         logAction(teamName.toUpperCase(), `Cartão Amarelo: #${player.number} ${player.name}`, null, null);
         if (player.yellowCards >= 2) {
             player.redCards = (Number(player.redCards) || 0) + 1;
-            if (player.isOnField) {
-                player.isOnField = false;
-                player.secondsOnFieldActive = 0;
-            }
+            if (player.isOnField) player.isOnField = false;
             triggerRedCardExclusion();
             logAction(teamName.toUpperCase(), `🟥 2º Amarelo (Exclusão 2 min): #${player.number} ${player.name}`, null, null);
         }
     } else if (cardType === 'red') {
         player.redCards = (Number(player.redCards) || 0) + 1;
-        if (player.isOnField) {
-            player.isOnField = false;
-            player.secondsOnFieldActive = 0;
-        }
+        if (player.isOnField) player.isOnField = false;
         triggerRedCardExclusion();
         logAction(teamName.toUpperCase(), `Cartão Vermelho Direto (Exclusão 2 min): #${player.number} ${player.name}`, null, null);
     }
@@ -688,12 +631,12 @@ function correctStatValue(category, delta) {
             homeGoals += delta;
             if (homeGoals < 0) homeGoals = 0;
             if (document.getElementById('sb-home-goals')) document.getElementById('sb-home-goals').innerText = homeGoals;
-            statsData[currentPeriod].home.golos = Math.max(0, (statsData[currentPeriod].home.golos || 0) + delta);
+            statsData[currentPeriod].home.golos = homeGoals;
         } else {
             awayGoals += delta;
             if (awayGoals < 0) awayGoals = 0;
             if (document.getElementById('sb-away-goals')) document.getElementById('sb-away-goals').innerText = awayGoals;
-            statsData[currentPeriod].away.golos = Math.max(0, (statsData[currentPeriod].away.golos || 0) + delta);
+            statsData[currentPeriod].away.golos = awayGoals;
         }
 
         if (delta < 0) {
@@ -879,16 +822,12 @@ function renderPlayersList() {
     container.innerHTML = '';
 
     players.forEach((player, index) => {
-        let isYellowWarning = player.isOnField && ((Number(player.secondsOnFieldActive) || 0) >= 180);
         let tile = document.createElement('div');
-        tile.className = `player-card-tile ${player.isOnField ? 'field' : ''} ${isYellowWarning ? 'sub-warning-yellow' : ''}`;
-        tile.style.borderColor = isYellowWarning ? '#ffcc00' : '';
+        tile.className = `player-card-tile ${player.isOnField ? 'field' : ''}`;
         tile.onclick = function() { togglePlayerField(index); };
 
         let totalPlayed = (Number(player.secondsPlayedP1) || 0) + (Number(player.secondsPlayedP2) || 0);
         let totalRested = (Number(player.secondsRestedP1) || 0) + (Number(player.secondsRestedP2) || 0);
-        let activeFieldTime = player.isOnField ? formatTime(player.secondsOnFieldActive || 0) : "00:00";
-
         let yCount = Number(player.yellowCards) || 0;
         let rCount = Number(player.redCards) || 0;
 
@@ -898,10 +837,6 @@ function renderPlayersList() {
                 <input type="text" class="player-name-input" value="${player.name}" onclick="event.stopPropagation()" onchange="updatePlayerName(${index}, this.value)">
             </div>
             <div class="tile-timers-box">
-                <div class="tile-timer-row">
-                    <span class="tile-time-label">⏱️ Ativo (Campo):</span>
-                    <span class="tile-time-val" id="tile-active-${index}" style="${isYellowWarning ? 'color: #ffcc00; font-weight: bold;' : 'color: #00ffcc;'}">${activeFieldTime}</span>
-                </div>
                 <div class="tile-timer-row">
                     <span class="tile-time-label">Jogo:</span>
                     <span class="tile-time-val play" id="tile-play-${index}">${formatTime(totalPlayed)}</span>
@@ -919,7 +854,7 @@ function renderPlayersList() {
                     <button type="button" class="card-square red-sq big-card" onclick="addCard(event, ${index}, 'red')" title="Vermelho">${rCount > 0 ? rCount : '🟥'}</button>
                     ${rCount > 0 ? `<button type="button" class="btn-corr" onclick="correctCardValue(event, ${index}, 'red', -1)">-</button>` : ''}
                 </div>
-                <span class="tile-status-badge">${player.isOnField ? (isYellowWarning ? '⚠️ SUBSTITUIR' : 'EM CAMPO') : 'BANCO'} (${Number(player.substitutionsCount) || 0})</span>
+                <span class="tile-status-badge">${player.isOnField ? 'EM CAMPO' : 'BANCO'} (${Number(player.substitutionsCount) || 0})</span>
             </div>
         `;
         container.appendChild(tile);
@@ -930,36 +865,27 @@ function updateTimesOnly() {
     players.forEach((player, index) => {
         const playEl = document.getElementById(`tile-play-${index}`);
         const restEl = document.getElementById(`tile-rest-${index}`);
-        const activeEl = document.getElementById(`tile-active-${index}`);
-
-        let totalPlayed = (Number(player.secondsPlayedP1) || 0) + (Number(player.secondsPlayedP2) || 0);
-        let totalRested = (Number(player.secondsRestedP1) || 0) + (Number(player.secondsRestedP2) || 0);
-
-        if (playEl) playEl.innerText = formatTime(totalPlayed);
-        if (restEl) restEl.innerText = formatTime(totalRested);
-
-        if (player.isOnField) {
-            if (activeEl) activeEl.innerText = formatTime(player.secondsOnFieldActive || 0);
-            if ((Number(player.secondsOnFieldActive) || 0) >= 180) {
-                renderPlayersList();
-            }
+        if (playEl && restEl) {
+            let totalPlayed = (Number(player.secondsPlayedP1) || 0) + (Number(player.secondsPlayedP2) || 0);
+            let totalRested = (Number(player.secondsRestedP1) || 0) + (Number(player.secondsRestedP2) || 0);
+            playEl.innerText = formatTime(totalPlayed);
+            restEl.innerText = formatTime(totalRested);
         }
     });
 }
 
 function initCharts() {
     let ctxMin = document.getElementById('chartMinutes');
-    if (ctxMin) {
-        if (chartMinutesInstance) chartMinutesInstance.destroy();
-        chartMinutesInstance = new Chart(ctxMin.getContext('2d'), {
-            type: 'line',
-            data: {
-                labels: [],
-                datasets: [{ label: 'Minutos em Jogo', data: [], borderColor: '#00ffcc', backgroundColor: 'rgba(0, 255, 204, 0.15)', fill: true, tension: 0.3 }]
-            },
-            options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, ticks: { color: '#aaa' } }, x: { ticks: { color: '#aaa', font: { size: 10 } } } } }
-        });
-    }
+    if (!ctxMin) return;
+    if (chartMinutesInstance) chartMinutesInstance.destroy();
+    chartMinutesInstance = new Chart(ctxMin.getContext('2d'), {
+        type: 'line',
+        data: {
+            labels: [],
+            datasets: [{ label: 'Minutos em Jogo', data: [], borderColor: '#00ffcc', backgroundColor: 'rgba(0, 255, 204, 0.15)', fill: true, tension: 0.3 }]
+        },
+        options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, ticks: { color: '#aaa' } }, x: { ticks: { color: '#aaa', font: { size: 10 } } } } }
+    });
 
     let ctxShotsEl = document.getElementById('chartShots');
     if (ctxShotsEl) {
@@ -1040,29 +966,17 @@ function exportReportExcel() {
     ];
 
     players.forEach(rawPlayer => {
-        const p = normalizePlayerTimes(rawPlayer);
+        const p = normalizePlayer(rawPlayer);
 
-        const p1Sec = p.secondsPlayedP1;
-        const p2Sec = p.secondsPlayedP2;
-        const totalPlayedSec = p1Sec + p2Sec;
+        let t1 = formatTime(p.secondsPlayedP1);
+        let t2 = formatTime(p.secondsPlayedP2);
+        let tTotal = formatTime(p.secondsPlayedP1 + p.secondsPlayedP2);
 
-        const r1Sec = p.secondsRestedP1;
-        const r2Sec = p.secondsRestedP2;
-        const totalRestedSec = r1Sec + r2Sec;
+        let r1 = formatTime(p.secondsRestedP1);
+        let r2 = formatTime(p.secondsRestedP2);
+        let rTotal = formatTime(p.secondsRestedP1 + p.secondsRestedP2);
 
-        resumoData.push([
-            p.number,
-            p.name,
-            formatTime(p1Sec),
-            formatTime(p2Sec),
-            formatTime(totalPlayedSec),
-            formatTime(r1Sec),
-            formatTime(r2Sec),
-            formatTime(totalRestedSec),
-            p.substitutionsCount,
-            p.yellowCards,
-            p.redCards
-        ]);
+        resumoData.push([p.number, p.name, t1, t2, tTotal, r1, r2, rTotal, p.substitutionsCount, p.yellowCards, p.redCards]);
     });
 
     resumoData.push([]);
@@ -1089,9 +1003,12 @@ function exportReportExcel() {
     XLSX.writeFile(wb, `Relatorio_PRO_${homeName}_vs_${awayName}.xlsx`);
 }
 
+// -------------------------------------------------------------
+// NOVA EXPORTAÇÃO PDF COM GRÁFICOS, MAPA DE CAMPO E TEXTO
+// -------------------------------------------------------------
 async function exportReportPDF() {
     if (typeof html2canvas === 'undefined') {
-        alert("Erro: A biblioteca html2canvas não foi carregada.");
+        alert("Erro: A biblioteca html2canvas não foi carregada. Certifique-se de que a incluiu no HTML.");
         return;
     }
 
@@ -1203,3 +1120,52 @@ async function exportReportPDF() {
 
     doc.save(`Relatorio_Grafico_PRO_${homeName}_vs_${awayName}.pdf`);
 }
+
+// --- SISTEMA DE PROTEÇÃO CONTRA PERDA DE DADOS (SEM COOKIES) ---
+
+// Função de Salvamento Contínuo em Segundo Plano
+function autoSaveSession() {
+    if (isResettingSession) return;
+    if (!localStorage.getItem('futsal_session_data')) return;
+
+    if (typeof sessionData !== 'undefined') {
+        if (typeof tacticalLogs !== 'undefined') sessionData.tacticalLogs = tacticalLogs;
+        if (typeof grLogs !== 'undefined') sessionData.grLogs = grLogs;
+        if (typeof players !== 'undefined') sessionData.players = players;
+        localStorage.setItem('futsal_session_data', JSON.stringify(sessionData));
+    }
+}
+
+// Dispara o salvamento automático a cada 30 segundos
+setInterval(() => {
+    if (isResettingSession) return;
+    if (!localStorage.getItem('futsal_session_data')) return;
+    saveSessionStateToLocalStorage();
+    autoSaveSession();
+}, 30000);
+
+// ALERTA DE SEGURANÇA: Previne o fecho acidental da aba/navegador
+window.addEventListener('beforeunload', function (e) {
+    if (isResettingSession) return;
+    if (!localStorage.getItem('futsal_session_data')) return;
+    saveSessionStateToLocalStorage();
+    autoSaveSession();
+    e.preventDefault();
+    e.returnValue = 'Atenção: Certifique-se de que exportou o ficheiro JSON da sessão antes de sair!';
+    return e.returnValue;
+});
+
+// AUTO-RECUPERAÇÃO
+window.addEventListener('DOMContentLoaded', function() {
+    let savedBackup = localStorage.getItem('futsal_session_data');
+    if (savedBackup) {
+        try {
+            let parsed = JSON.parse(savedBackup);
+            if (typeof sessionData !== 'undefined' && !sessionData.homeName) {
+                sessionData = parsed;
+            }
+        } catch (err) {
+            console.error("Erro ao ler o backup automático do localStorage:", err);
+        }
+    }
+});
