@@ -255,6 +255,7 @@
         }
 
         let currentSessionData = createFreshSession();
+        let importedSessionOverride = null;
 
         function loadAvailableEscaloes() {
             let selectEl = document.getElementById('cfg-select-escalao');
@@ -344,6 +345,7 @@
                         players: normalizedPlayers,
                         gotoStep4: false
                     });
+                    importedSessionOverride = currentSessionData;
 
                     if (parsed.username) document.getElementById('login-user').value = parsed.username;
                     if (parsed.homeName) document.getElementById('cfg-home-name').value = parsed.homeName;
@@ -353,10 +355,6 @@
                         let selectEl = document.getElementById('cfg-select-escalao');
                         if (selectEl) selectEl.value = parsed.category;
                     }
-
-                    localStorage.setItem('futsal_session_data', JSON.stringify(currentSessionData));
-                    localStorage.setItem('matchRoster', JSON.stringify(normalizedPlayers));
-                    localStorage.setItem('atletasConvocados', JSON.stringify(normalizedPlayers));
 
                     document.getElementById('json-load-status').innerText = `Sessão importada com sucesso! Os dados foram preenchidos.`;
                     document.getElementById('json-load-status').style.color = '#00ffcc';
@@ -383,14 +381,14 @@
                     if (currentSessionData.roster[idx]) {
                         currentSessionData.roster[idx].selected = chk.checked;
                         if (chk.checked) {
-                            convocados.push(createDefaultPlayerMetrics(currentSessionData.roster[idx], true));
+                            convocados.push(createDefaultPlayerMetrics(currentSessionData.roster[idx], false));
                         }
                     }
                 });
             } else if (Array.isArray(currentSessionData.roster)) {
                 convocados = currentSessionData.roster
                     .filter(p => p.selected)
-                    .map(p => createDefaultPlayerMetrics(p, true));
+                    .map(p => createDefaultPlayerMetrics(p, false));
             }
 
             return convocados;
@@ -450,6 +448,21 @@
             updateSelectedCount();
         }
 
+        function buildCleanSessionPayload() {
+            const convocados = syncRosterFromCheckboxes();
+            const username = (document.getElementById('login-user').value || '').trim() || currentSessionData.username || "Treinador";
+
+            return createFreshSession({
+                username: username,
+                homeName: currentSessionData.homeName,
+                awayName: currentSessionData.awayName,
+                category: currentSessionData.category,
+                roster: (currentSessionData.roster || []).map(p => createDefaultPlayerMetrics(p, false)),
+                players: convocados.map(p => createDefaultPlayerMetrics(p, false)),
+                gotoStep4: false
+            });
+        }
+
         function saveAndProceedToStep4() {
             const convocados = syncRosterFromCheckboxes();
 
@@ -463,107 +476,68 @@
                 return;
             }
 
-            const freshMatchSession = createFreshSession({
-                username: currentSessionData.username || document.getElementById('login-user').value.trim() || "Treinador",
-                homeName: currentSessionData.homeName,
-                awayName: currentSessionData.awayName,
-                category: currentSessionData.category,
-                roster: currentSessionData.roster.map(p => createDefaultPlayerMetrics(p, false)),
-                players: convocados.map(p => createDefaultPlayerMetrics(p, false))
-            });
-
-            currentSessionData = freshMatchSession;
-
-            localStorage.removeItem('futsal_session_data');
-            localStorage.removeItem('matchRoster');
-            localStorage.removeItem('atletasConvocados');
-
-            localStorage.setItem('futsal_session_data', JSON.stringify(currentSessionData));
-            localStorage.setItem('matchRoster', JSON.stringify(currentSessionData.players));
-            localStorage.setItem('atletasConvocados', JSON.stringify(currentSessionData.players));
-
+            currentSessionData = buildCleanSessionPayload();
+            importedSessionOverride = currentSessionData;
             goToStep(4);
         }
 
+        function dispatchCleanSessionToModule(targetPage) {
+            const convocados = syncRosterFromCheckboxes();
+            if (convocados.length === 0) {
+                alert("Atenção: Tem de selecionar pelo menos um atleta para a convocatória.");
+                return;
+            }
+            if (convocados.length > 14) {
+                alert(`Atenção: Selecionou ${convocados.length} atletas. O limite máximo permitido são 14 atletas!`);
+                return;
+            }
+
+            const sessionToLaunch = importedSessionOverride
+                ? createFreshSession({
+                    ...importedSessionOverride,
+                    homeName: document.getElementById('cfg-home-name').value || importedSessionOverride.homeName,
+                    awayName: document.getElementById('cfg-away-name').value || importedSessionOverride.awayName,
+                    category: document.getElementById('cfg-select-escalao').value || importedSessionOverride.category,
+                    players: (Array.isArray(importedSessionOverride.players) && importedSessionOverride.players.length > 0
+                        ? importedSessionOverride.players
+                        : convocados).map(p => createDefaultPlayerMetrics({ ...p, selected: true }, true)),
+                    gotoStep4: false
+                })
+                : buildCleanSessionPayload();
+
+            currentSessionData = sessionToLaunch;
+            importedSessionOverride = null;
+
+            try {
+                window.name = JSON.stringify({
+                    futsalProFreshSession: sessionToLaunch
+                });
+            } catch (e) {}
+
+            window.location.href = `${targetPage}?nova_sessao=1`;
+        }
+
         function openTacticalModule() {
-            saveStateToStorage();
-            window.location.href = 'analise_tatica.html';
+            dispatchCleanSessionToModule('analise_tatica.html');
         }
 
         function openGRModule() {
-            saveStateToStorage();
-            window.location.href = 'analise_gr.html';
+            dispatchCleanSessionToModule('analise_gr.html');
         }
 
         function openGeneralModule() {
-            saveStateToStorage();
-            window.location.href = 'analise_geral.html';
-        }
-
-        function saveStateToStorage() {
-            const latestSavedRaw = localStorage.getItem('futsal_session_data');
-            let latestSaved = null;
-            if (latestSavedRaw) {
-                try {
-                    latestSaved = JSON.parse(latestSavedRaw);
-                } catch (e) {}
-            }
-
-            const convocadosFromCheckboxes = syncRosterFromCheckboxes();
-            const existingPlayers = Array.isArray(latestSaved && latestSaved.players) ? latestSaved.players : [];
-
-            const mergedPlayers = (convocadosFromCheckboxes.length > 0 ? convocadosFromCheckboxes : existingPlayers).map(p => {
-                const matchExisting = existingPlayers.find(ep => String(ep.number) === String(p.number) && ep.name === p.name);
-                return createDefaultPlayerMetrics(matchExisting ? { ...p, ...matchExisting, selected: true } : p, true);
-            });
-
-            currentSessionData = {
-                ...(latestSaved || createFreshSession()),
-                ...currentSessionData,
-                players: mergedPlayers,
-                gotoStep4: false
-            };
-
-            localStorage.setItem('futsal_session_data', JSON.stringify(currentSessionData));
-            localStorage.setItem('matchRoster', JSON.stringify(mergedPlayers));
-            localStorage.setItem('atletasConvocados', JSON.stringify(mergedPlayers));
+            dispatchCleanSessionToModule('analise_geral.html');
         }
 
         window.onload = function() {
-            let saved = localStorage.getItem('futsal_session_data');
-            let shouldOpenStep4 = false;
-
-            if (saved) {
-                try {
-                    const parsed = JSON.parse(saved);
-                    shouldOpenStep4 = Boolean(parsed.gotoStep4);
-                    currentSessionData = createFreshSession({
-                        ...parsed,
-                        roster: Array.isArray(parsed.roster) ? parsed.roster.map(p => createDefaultPlayerMetrics(p, true)) : [],
-                        players: Array.isArray(parsed.players) ? parsed.players.map(p => createDefaultPlayerMetrics({ ...p, selected: true }, true)) : [],
-                        gotoStep4: false
-                    });
-
-                    if (currentSessionData.username) document.getElementById('login-user').value = currentSessionData.username;
-                    if (currentSessionData.homeName) document.getElementById('cfg-home-name').value = currentSessionData.homeName;
-                    if (currentSessionData.awayName) document.getElementById('cfg-away-name').value = currentSessionData.awayName;
-                } catch(e) {}
-            }
-
             loadAvailableEscaloes();
-
-            if (typeof defaultUser !== 'undefined' && defaultUser && !shouldOpenStep4) {
+            if (typeof defaultUser !== 'undefined' && defaultUser) {
                 if (document.getElementById('login-user') && !document.getElementById('login-user').value) {
                     document.getElementById('login-user').value = defaultUser.username || '';
                 }
                 if (document.getElementById('login-pass') && !document.getElementById('login-pass').value) {
                     document.getElementById('login-pass').value = defaultUser.password || '';
                 }
-            }
-
-            if (shouldOpenStep4) {
-                localStorage.setItem('futsal_session_data', JSON.stringify(currentSessionData));
-                goToStep(4);
             }
         };
     </script>
