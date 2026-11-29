@@ -249,6 +249,9 @@
         }
 
         function returnToStep4() {
+            if (typeof saveSessionStateToLocalStorage === 'function') {
+                saveSessionStateToLocalStorage();
+            }
             let saved = localStorage.getItem('futsal_session_data');
             let session = {};
             if (saved) {
@@ -267,9 +270,13 @@
             if (!confirm("Pretende iniciar um novo jogo? Os dados da sessão atual guardados no navegador serão removidos.")) {
                 return;
             }
-            localStorage.removeItem('futsal_session_data');
-            localStorage.removeItem('matchRoster');
-            localStorage.removeItem('atletasConvocados');
+            if (typeof window.resetMatchState === 'function') {
+                window.resetMatchState([]);
+            } else {
+                localStorage.removeItem('futsal_session_data');
+                localStorage.removeItem('matchRoster');
+                localStorage.removeItem('atletasConvocados');
+            }
             window.location.href = 'index.html';
         }
 
@@ -284,19 +291,23 @@
                         listaAtletas = session.roster;
                     }
 
-                    players = listaAtletas.map(p => ({
-                        number: p.number || p.dorsal,
-                        name: p.name || p.nome,
-                        isOnField: p.isOnField || false,
-                        secondsOnFieldActive: p.secondsOnFieldActive || 0,
-                        secondsPlayedP1: p.secondsPlayedP1 || 0,
-                        secondsRestedP1: p.secondsRestedP1 || 0,
-                        secondsPlayedP2: p.secondsPlayedP2 || 0,
-                        secondsRestedP2: p.secondsRestedP2 || 0,
-                        substitutionsCount: p.substitutionsCount || 0,
-                        yellowCards: p.yellowCards || 0,
-                        redCards: p.redCards || 0
-                    }));
+                    players = listaAtletas.map(p => (
+                        typeof normalizePlayerTimes === 'function'
+                            ? normalizePlayerTimes(p)
+                            : {
+                                number: p.number ?? p.dorsal ?? '',
+                                name: p.name ?? p.nome ?? '',
+                                isOnField: Boolean(p.isOnField),
+                                secondsOnFieldActive: Number(p.secondsOnFieldActive) || 0,
+                                secondsPlayedP1: Number(p.secondsPlayedP1) || 0,
+                                secondsRestedP1: Number(p.secondsRestedP1) || 0,
+                                secondsPlayedP2: Number(p.secondsPlayedP2) || 0,
+                                secondsRestedP2: Number(p.secondsRestedP2) || 0,
+                                substitutionsCount: Number(p.substitutionsCount) || 0,
+                                yellowCards: Number(p.yellowCards) || 0,
+                                redCards: Number(p.redCards) || 0
+                            }
+                    ));
 
                     if (session.homeName) {
                         let home = session.homeName.toUpperCase();
