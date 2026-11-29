@@ -281,7 +281,7 @@ function buildCurrentSessionSnapshot() {
 }
 
 function saveSessionStateToLocalStorage() {
-    if (isResettingSession) return;
+    if (isResettingSession) return null;
     const sessionData = buildCurrentSessionSnapshot();
     try {
         localStorage.setItem('futsal_session_data', JSON.stringify(sessionData));
@@ -1086,116 +1086,173 @@ function exportReportExcel() {
 }
 
 async function exportReportPDF() {
-    if (typeof html2canvas === 'undefined') {
-        alert("Erro: A biblioteca html2canvas não foi carregada.");
+    if (!window.jspdf || !window.jspdf.jsPDF) {
+        alert("Erro: A biblioteca jsPDF não foi carregada.");
         return;
     }
 
     const { jsPDF } = window.jspdf;
-    let doc = new jsPDF('p', 'mm', 'a4');
-    let pageWidth = doc.internal.pageSize.getWidth();
-    let pageHeight = doc.internal.pageSize.getHeight();
-    let margin = 14;
+    const doc = new jsPDF('p', 'mm', 'a4');
+    const pageWidth = doc.internal.pageSize.getWidth();
+    const pageHeight = doc.internal.pageSize.getHeight();
+    const margin = 14;
     let yPos = 20;
 
-    let homeName = document.getElementById('input-home-name') ? document.getElementById('input-home-name').value : 'DINAMO';
-    let awayName = document.getElementById('input-away-name') ? document.getElementById('input-away-name').value : 'VISITANTE';
+    const homeName = document.getElementById('input-home-name') ? document.getElementById('input-home-name').value : 'DINAMO';
+    const awayName = document.getElementById('input-away-name') ? document.getElementById('input-away-name').value : 'VISITANTE';
 
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(16);
-    doc.text("Relatório Oficial - Análise Futsal PRO", margin, yPos);
-    yPos += 10;
-    doc.setFontSize(12);
-    doc.text(`Partida: ${homeName} ${homeGoals} - ${awayGoals} ${awayName}`, margin, yPos);
-    yPos += 15;
+    try {
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(16);
+        doc.text("Relatório Oficial - Análise Futsal PRO", margin, yPos);
+        yPos += 10;
+        doc.setFontSize(12);
+        doc.text(`Partida: ${homeName} ${homeGoals} - ${awayGoals} ${awayName}`, margin, yPos);
+        yPos += 15;
 
-    let pitchContainer = document.getElementById('capture-pitch-container');
-    if (pitchContainer) {
-        doc.setFontSize(14);
-        doc.text("Mapeamento de Campo (Eventos):", margin, yPos);
-        yPos += 5;
+        const pitchContainer = document.getElementById('capture-pitch-container');
+        if (pitchContainer && typeof html2canvas !== 'undefined') {
+            try {
+                doc.setFontSize(14);
+                doc.text("Mapeamento de Campo (Eventos):", margin, yPos);
+                yPos += 5;
 
-        let canvasPitch = await html2canvas(pitchContainer, { scale: 2 });
-        let imgDataPitch = canvasPitch.toDataURL('image/jpeg', 1.0);
+                const canvasPitch = await html2canvas(pitchContainer, {
+                    scale: 1.5,
+                    useCORS: true,
+                    allowTaint: true,
+                    backgroundColor: '#1a1a1a'
+                });
 
-        let imgWidth = pageWidth - (margin * 2);
-        let imgHeight = (canvasPitch.height * imgWidth) / canvasPitch.width;
+                if (canvasPitch.width > 0 && canvasPitch.height > 0) {
+                    const imgDataPitch = canvasPitch.toDataURL('image/jpeg', 0.92);
+                    const imgWidth = pageWidth - (margin * 2);
+                    let imgHeight = (canvasPitch.height * imgWidth) / canvasPitch.width;
 
-        if (yPos + imgHeight > pageHeight - margin) {
-            doc.addPage();
-            yPos = margin + 10;
-        }
+                    if (imgHeight > 110) {
+                        imgHeight = 110;
+                    }
 
-        doc.addImage(imgDataPitch, 'JPEG', margin, yPos, imgWidth, imgHeight);
-        yPos += imgHeight + 15;
-    }
+                    if (yPos + imgHeight > pageHeight - margin) {
+                        doc.addPage();
+                        yPos = margin + 10;
+                    }
 
-    let charts = [
-        { id: 'chartShots', title: 'Gráfico: Remates vs Golos' },
-        { id: 'chartMinutes', title: 'Gráfico: Minutos Jogados' },
-        { id: 'chartSubs', title: 'Gráfico: Número de Substituições' }
-    ];
-
-    for (let chartInfo of charts) {
-        let chartEl = document.getElementById(chartInfo.id);
-        if (chartEl && chartEl.toDataURL) {
-            if (yPos + 80 > pageHeight - margin) {
-                doc.addPage();
-                yPos = margin + 10;
-            }
-
-            doc.setFontSize(12);
-            doc.setFont("helvetica", "bold");
-            doc.text(chartInfo.title, margin, yPos);
-            yPos += 7;
-
-            let imgDataChart = chartEl.toDataURL('image/png');
-            let imgWidth = pageWidth - (margin * 2);
-            let imgHeight = (chartEl.height * imgWidth) / chartEl.width;
-
-            if (imgHeight > 75) {
-                imgHeight = 75;
-                imgWidth = (chartEl.width * imgHeight) / chartEl.height;
-            }
-
-            doc.addImage(imgDataChart, 'PNG', margin, yPos, imgWidth, imgHeight);
-            yPos += imgHeight + 15;
-        }
-    }
-
-    doc.addPage();
-    yPos = margin + 10;
-    doc.setFontSize(16);
-    doc.setFont("helvetica", "bold");
-    doc.text("Registo Completo de Ações (Logs)", margin, yPos);
-    yPos += 12;
-
-    for (let period of [1, 2]) {
-        if (actionLogsHistory[period] && actionLogsHistory[period].length > 0) {
-            doc.setFontSize(12);
-            doc.setFont("helvetica", "bold");
-            doc.text(`${period}ª Parte`, margin, yPos);
-            yPos += 7;
-            doc.setFont("helvetica", "normal");
-            doc.setFontSize(10);
-
-            let cronoLogs = [...actionLogsHistory[period]].reverse();
-
-            cronoLogs.forEach(log => {
-                let logText = `[${log.tempo}] ${log.equipa}: ${log.acao}`;
-                let lines = doc.splitTextToSize(logText, pageWidth - (margin * 2));
-
-                if (yPos + (lines.length * 5) > pageHeight - margin) {
-                    doc.addPage();
-                    yPos = margin + 10;
+                    doc.addImage(imgDataPitch, 'JPEG', margin, yPos, imgWidth, imgHeight);
+                    yPos += imgHeight + 12;
                 }
-
-                doc.text(lines, margin, yPos);
-                yPos += (lines.length * 5) + 2;
-            });
-            yPos += 10;
+            } catch (canvasErr) {
+                console.warn("Aviso ao capturar campo no PDF, a prosseguir sem imagem do campo:", canvasErr);
+            }
         }
-    }
 
-    doc.save(`Relatorio_Grafico_PRO_${homeName}_vs_${awayName}.pdf`);
+        const charts = [
+            { id: 'chartShots', title: 'Gráfico: Remates vs Golos' },
+            { id: 'chartMinutes', title: 'Gráfico: Minutos Jogados' },
+            { id: 'chartSubs', title: 'Gráfico: Número de Substituições' }
+        ];
+
+        for (const chartInfo of charts) {
+            const chartEl = document.getElementById(chartInfo.id);
+            if (chartEl && typeof chartEl.toDataURL === 'function' && chartEl.width > 0 && chartEl.height > 0) {
+                try {
+                    const imgDataChart = chartEl.toDataURL('image/png');
+                    if (imgDataChart && imgDataChart.startsWith('data:image/png')) {
+                        if (yPos + 80 > pageHeight - margin) {
+                            doc.addPage();
+                            yPos = margin + 10;
+                        }
+
+                        doc.setFontSize(12);
+                        doc.setFont("helvetica", "bold");
+                        doc.text(chartInfo.title, margin, yPos);
+                        yPos += 7;
+
+                        let imgWidth = pageWidth - (margin * 2);
+                        let imgHeight = (chartEl.height * imgWidth) / chartEl.width;
+
+                        if (imgHeight > 70) {
+                            imgHeight = 70;
+                            imgWidth = (chartEl.width * imgHeight) / chartEl.height;
+                        }
+
+                        doc.addImage(imgDataChart, 'PNG', margin, yPos, imgWidth, imgHeight);
+                        yPos += imgHeight + 12;
+                    }
+                } catch (chartErr) {
+                    console.warn(`Aviso ao exportar ${chartInfo.id}:`, chartErr);
+                }
+            }
+        }
+
+        doc.addPage();
+        yPos = margin + 10;
+        doc.setFontSize(16);
+        doc.setFont("helvetica", "bold");
+        doc.text("Registo Completo de Ações (Logs)", margin, yPos);
+        yPos += 12;
+
+        for (const period of [1, 2]) {
+            if (actionLogsHistory[period] && actionLogsHistory[period].length > 0) {
+                doc.setFontSize(12);
+                doc.setFont("helvetica", "bold");
+                doc.text(`${period}ª Parte`, margin, yPos);
+                yPos += 7;
+                doc.setFont("helvetica", "normal");
+                doc.setFontSize(10);
+
+                const cronoLogs = [...actionLogsHistory[period]].reverse();
+
+                cronoLogs.forEach(log => {
+                    const logText = `[${log.tempo}] ${log.equipa}: ${log.acao}`;
+                    const lines = doc.splitTextToSize(logText, pageWidth - (margin * 2));
+
+                    if (yPos + (lines.length * 5) > pageHeight - margin) {
+                        doc.addPage();
+                        yPos = margin + 10;
+                    }
+
+                    doc.text(lines, margin, yPos);
+                    yPos += (lines.length * 5) + 2;
+                });
+                yPos += 10;
+            }
+        }
+
+        const fileName = `Relatorio_Grafico_PRO_${homeName}_vs_${awayName}.pdf`;
+        const pdfBlob = doc.output('blob');
+        const blobUrl = URL.createObjectURL(pdfBlob);
+        const link = document.createElement('a');
+        link.href = blobUrl;
+        link.download = fileName;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 2000);
+    } catch (err) {
+        console.error("Erro fatal ao gerar PDF:", err);
+        alert("Não foi possível gerar o PDF. Verifique a consola do navegador para detalhes.");
+    }
 }
+
+function hasActiveMatchProgress() {
+    const hasGoals = (Number(homeGoals) || 0) > 0 || (Number(awayGoals) || 0) > 0;
+    const hasLogs = (actionLogsHistory[1] && actionLogsHistory[1].length > 0) ||
+                    (actionLogsHistory[2] && actionLogsHistory[2].length > 0);
+    const hasPlayerTime = Array.isArray(players) && players.some(p =>
+        (Number(p.secondsPlayedP1) || 0) +
+        (Number(p.secondsPlayedP2) || 0) +
+        (Number(p.secondsRestedP1) || 0) +
+        (Number(p.secondsRestedP2) || 0) > 0
+    );
+    const clockMoved = totalSeconds !== (periodDurationMinutes * 60);
+    return hasGoals || hasLogs || hasPlayerTime || clockMoved;
+}
+
+window.addEventListener('beforeunload', function (e) {
+    if (isResettingSession || !hasActiveMatchProgress()) return;
+    saveSessionStateToLocalStorage();
+    e.preventDefault();
+    e.returnValue = 'Atenção: Certifique-se de que exportou o relatório ou o ficheiro JSON antes de fechar!';
+    return e.returnValue;
+});
